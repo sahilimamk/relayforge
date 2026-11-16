@@ -49,3 +49,54 @@ export async function enqueue(tenant: string, key: string, input: EventInput) {
     return { event_id: eventId, delivery_id: deliveryId, duplicate: false };
   });
 }
+export type Claimed = {
+  id: string;
+  tenant_id: string;
+  event_id: string;
+  endpoint_id: string;
+  lease_token: string;
+  attempt_count: number;
+  max_attempts: number;
+  url: string;
+  secret_cipher: string;
+  body: string;
+};
+export async function claim(): Promise<Claimed | null> {
+  return transaction(async (db) => {
+    // Recover abandoned attempts before claiming. Multiple workers may run this safely.
+    const expired = await db.query(`SELECT id,lease_token FROM deliveries WHERE status='processing'
+      AND leased_until <= now() ORDER BY leased_until FOR UPDATE SKIP LOCKED LIMIT 100`);
+    for (const row of expired.rows) {
+      await db.query(
+        `UPDATE attempts SET outcome='lease_expired',finished_at=now(),error='Worker lease expired; receiver outcome unknown'
+        WHERE delivery_id=$1 AND lease_token=$2 AND outcome='started'`,
+        [row.id, row.lease_token],
+      );
+      await db.query(
+        `UPDATE deliveries SET status=CASE WHEN attempt_count>=max_attempts THEN 'dead' ELSE 'retry' END,
+        lease_token=NULL,leased_until=NULL,next_attempt_at=now(),last_error='Worker lease expired; receiver outcome unknown',updated_at=now()
+        WHERE id=$1`,
+        [row.id],
+      );
+    }
+    const candidate = (
+      await db.query(`SELECT d.*,e.url,e.secret_cipher,v.body FROM deliveries d
+      JOIN endpoints e ON e.id=d.endpoint_id JOIN events v ON v.id=d.event_id
+      WHERE d.status IN ('pending','retry') AND d.next_attempt_at<=now() AND e.enabled
+      ORDER BY d.next_attempt_at,d.created_at FOR UPDATE OF d SKIP LOCKED LIMIT 1`)
+    ).rows[0];
+    if (!candidate) return null;
+    const lease = randomUUID();
+    const attempt = candidate.attempt_count + 1;
+    await db.query(
+      `UPDATE deliveries SET status='processing',attempt_count=$2,lease_token=$3,
+      leased_until=now()+($4::int * interval '1 millisecond'),updated_at=now() WHERE id=$1`,
+      [candidate.id, attempt, lease, config.LEASE_MS],
+    );
+    await db.query(
+      `INSERT INTO attempts(id,delivery_id,attempt_no,lease_token) VALUES($1,$2,$3,$4)`,
+      [randomUUID(), candidate.id, attempt, lease],
+    );
+    return { ...candidate, lease_token: lease, attempt_count: attempt } as Claimed;
+  });
+}
