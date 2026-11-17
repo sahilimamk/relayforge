@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { transaction } from './db.js';
 import { config } from './config.js';
 import { canonical, hash } from './crypto.js';
-import { HttpError } from './policy.js';
+import { HttpError, retryable, retryDelay } from './policy.js';
 
 export type EventInput = { endpoint_id: string; type: string; data: Record<string, unknown> };
 export async function enqueue(tenant: string, key: string, input: EventInput) {
@@ -98,5 +98,40 @@ export async function claim(): Promise<Claimed | null> {
       [randomUUID(), candidate.id, attempt, lease],
     );
     return { ...candidate, lease_token: lease, attempt_count: attempt } as Claimed;
+  });
+}
+export async function finish(
+  job: Claimed,
+  status: number | null,
+  duration: number,
+  error: string | null,
+): Promise<boolean> {
+  const success = status !== null && status >= 200 && status < 300;
+  const state = success
+    ? 'delivered'
+    : retryable(status) && job.attempt_count < job.max_attempts
+      ? 'retry'
+      : 'dead';
+  return transaction(async (db) => {
+    const result = await db.query(
+      `UPDATE deliveries SET status=$3,last_status=$4,last_error=$5,
+      next_attempt_at=now()+($6::int * interval '1 millisecond'),lease_token=NULL,leased_until=NULL,updated_at=now()
+      WHERE id=$1 AND lease_token=$2 AND status='processing' AND leased_until>now() RETURNING id`,
+      [
+        job.id,
+        job.lease_token,
+        state,
+        status,
+        error,
+        retryDelay(job.attempt_count, config.RETRY_BASE_MS),
+      ],
+    );
+    if (!result.rowCount) return false; // Fencing rejects a stale worker, even if its HTTP call succeeded.
+    await db.query(
+      `UPDATE attempts SET finished_at=now(),status_code=$3,duration_ms=$4,error=$5,outcome=$6
+      WHERE delivery_id=$1 AND lease_token=$2`,
+      [job.id, job.lease_token, status, duration, error, state],
+    );
+    return true;
   });
 }
