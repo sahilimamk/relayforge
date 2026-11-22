@@ -1,14 +1,21 @@
 import express, { type ErrorRequestHandler, type Response } from 'express';
 import helmet from 'helmet';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { ZodError } from 'zod';
-import { pool } from '../core/db.js';
-import { hash } from '../core/crypto.js';
+import { z, ZodError } from 'zod';
+import { pool, transaction } from '../core/db.js';
+import { config } from '../core/config.js';
+import { encrypt, hash } from '../core/crypto.js';
+import { validateDestination } from '../core/destination.js';
 import { HttpError } from '../core/policy.js';
 
+const uuid = z.string().uuid();
 const tenant = (res: Response): string => res.locals.tenant.id;
+const endpointInput = z.object({
+  name: z.string().trim().min(1).max(80),
+  url: z.string().max(2048),
+});
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -55,6 +62,51 @@ export function createApp() {
   app.get('/api/v1/me', (_req, res) =>
     res.json({ id: tenant(res), name: res.locals.tenant.name, key_id: res.locals.tenant.key_id }),
   );
+  app.get('/api/v1/endpoints', async (_req, res) => {
+    res.json({
+      items: (
+        await pool.query(
+          `SELECT id,name,url,enabled,created_at FROM endpoints WHERE tenant_id=$1 ORDER BY created_at DESC`,
+          [tenant(res)],
+        )
+      ).rows,
+    });
+  });
+  app.post('/api/v1/endpoints', async (req, res) => {
+    const input = endpointInput.parse(req.body);
+    const url = validateDestination(input.url).href;
+    const secret = `whsec_${randomBytes(32).toString('hex')}`;
+    const id = randomUUID();
+    await transaction(async (db) => {
+      await db.query(
+        `INSERT INTO endpoints(id,tenant_id,name,url,secret_cipher) VALUES($1,$2,$3,$4,$5)`,
+        [id, tenant(res), input.name, url, encrypt(secret, config.MASTER_KEY)],
+      );
+      await db.query(
+        `INSERT INTO audit_log(tenant_id,action,resource_id) VALUES($1,'endpoint.created',$2)`,
+        [tenant(res), id],
+      );
+    });
+    res.status(201).json({ id, name: input.name, url, signing_secret: secret });
+  });
+  app.patch('/api/v1/endpoints/:id', async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
+    const row = await transaction(async (db) => {
+      const result = await db.query(
+        `UPDATE endpoints SET enabled=$3 WHERE id=$1 AND tenant_id=$2 RETURNING id,name,url,enabled`,
+        [id, tenant(res), enabled],
+      );
+      if (!result.rowCount) throw new HttpError(404, 'Endpoint not found');
+      await db.query(`INSERT INTO audit_log(tenant_id,action,resource_id) VALUES($1,$2,$3)`, [
+        tenant(res),
+        enabled ? 'endpoint.resumed' : 'endpoint.paused',
+        id,
+      ]);
+      return result.rows[0];
+    });
+    res.json(row);
+  });
   app.use('/api', () => {
     throw new HttpError(404, 'API route not found');
   });
