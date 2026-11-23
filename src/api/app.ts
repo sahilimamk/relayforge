@@ -8,6 +8,7 @@ import { pool, transaction } from '../core/db.js';
 import { config } from '../core/config.js';
 import { encrypt, hash } from '../core/crypto.js';
 import { validateDestination } from '../core/destination.js';
+import { enqueue } from '../core/queue.js';
 import { HttpError } from '../core/policy.js';
 
 const uuid = z.string().uuid();
@@ -15,6 +16,22 @@ const tenant = (res: Response): string => res.locals.tenant.id;
 const endpointInput = z.object({
   name: z.string().trim().min(1).max(80),
   url: z.string().max(2048),
+});
+const eventInput = z.object({
+  endpoint_id: uuid,
+  type: z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/),
+  data: z.record(z.string(), z.unknown()).superRefine((data, ctx) => {
+    const stack: Array<[unknown, number]> = [[data, 0]];
+    while (stack.length) {
+      const [item, depth] = stack.pop()!;
+      if (depth > 20) {
+        ctx.addIssue({ code: 'custom', message: 'Payload nesting exceeds 20 levels' });
+        break;
+      }
+      if (item && typeof item === 'object')
+        for (const value of Object.values(item)) stack.push([value, depth + 1]);
+    }
+  }),
 });
 export function createApp() {
   const app = express();
@@ -106,6 +123,16 @@ export function createApp() {
       return result.rows[0];
     });
     res.json(row);
+  });
+  app.post('/api/v1/events', async (req, res) => {
+    const key = z
+      .string()
+      .min(1)
+      .max(200)
+      .regex(/^[\x21-\x7e]+$/)
+      .parse(req.header('idempotency-key'));
+    const result = await enqueue(tenant(res), key, eventInput.parse(req.body));
+    res.status(result.duplicate ? 200 : 202).json(result);
   });
   app.use('/api', () => {
     throw new HttpError(404, 'API route not found');
