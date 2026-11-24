@@ -8,7 +8,7 @@ import { pool, transaction } from '../core/db.js';
 import { config } from '../core/config.js';
 import { encrypt, hash } from '../core/crypto.js';
 import { validateDestination } from '../core/destination.js';
-import { enqueue } from '../core/queue.js';
+import { enqueue, replay } from '../core/queue.js';
 import { HttpError } from '../core/policy.js';
 
 const uuid = z.string().uuid();
@@ -133,6 +133,58 @@ export function createApp() {
       .parse(req.header('idempotency-key'));
     const result = await enqueue(tenant(res), key, eventInput.parse(req.body));
     res.status(result.duplicate ? 200 : 202).json(result);
+  });
+  app.get('/api/v1/deliveries', async (req, res) => {
+    const query = z
+      .object({
+        status: z.enum(['pending', 'processing', 'retry', 'delivered', 'dead']).optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(30),
+        cursor: uuid.optional(),
+      })
+      .parse(req.query);
+    if (query.cursor) {
+      const cursor = await pool.query('SELECT id FROM deliveries WHERE id=$1 AND tenant_id=$2', [
+        query.cursor,
+        tenant(res),
+      ]);
+      if (!cursor.rowCount) throw new HttpError(400, 'Invalid cursor');
+    }
+    const rows = (
+      await pool.query(
+        `SELECT d.id,d.event_id,d.status,d.attempt_count,d.max_attempts,d.last_status,d.last_error,
+      d.created_at,d.next_attempt_at,d.replay_of,e.name AS endpoint_name,v.event_type
+      FROM deliveries d JOIN endpoints e ON e.id=d.endpoint_id JOIN events v ON v.id=d.event_id
+      WHERE d.tenant_id=$1 AND ($2::text IS NULL OR d.status=$2)
+      AND ($3::uuid IS NULL OR (d.created_at,d.id)<(SELECT created_at,id FROM deliveries WHERE id=$3 AND tenant_id=$1))
+      ORDER BY d.created_at DESC,d.id DESC LIMIT $4`,
+        [tenant(res), query.status ?? null, query.cursor ?? null, query.limit + 1],
+      )
+    ).rows;
+    const more = rows.length > query.limit;
+    const items = rows.slice(0, query.limit);
+    res.json({ items, next_cursor: more ? items.at(-1)?.id : null });
+  });
+  app.get('/api/v1/deliveries/:id', async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const item = (
+      await pool.query(
+        `SELECT d.*,v.event_type,v.payload FROM deliveries d JOIN events v ON v.id=d.event_id
+      WHERE d.id=$1 AND d.tenant_id=$2`,
+        [id, tenant(res)],
+      )
+    ).rows[0];
+    if (!item) throw new HttpError(404, 'Delivery not found');
+    const attempts = (
+      await pool.query(
+        `SELECT attempt_no,started_at,finished_at,status_code,duration_ms,error,outcome
+      FROM attempts WHERE delivery_id=$1 ORDER BY attempt_no`,
+        [id],
+      )
+    ).rows;
+    res.json({ ...item, lease_token: undefined, attempts });
+  });
+  app.post('/api/v1/deliveries/:id/replay', async (req, res) => {
+    res.status(202).json(await replay(tenant(res), uuid.parse(req.params.id)));
   });
   app.use('/api', () => {
     throw new HttpError(404, 'API route not found');
