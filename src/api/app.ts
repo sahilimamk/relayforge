@@ -186,6 +186,36 @@ export function createApp() {
   app.post('/api/v1/deliveries/:id/replay', async (req, res) => {
     res.status(202).json(await replay(tenant(res), uuid.parse(req.params.id)));
   });
+  app.get('/api/v1/overview', async (_req, res) => {
+    const [counts, latency, trend, audit] = await Promise.all([
+      pool.query(
+        `SELECT status,count(*)::int AS count FROM deliveries WHERE tenant_id=$1 GROUP BY status`,
+        [tenant(res)],
+      ),
+      pool.query(
+        `SELECT round(percentile_cont(0.95) WITHIN GROUP(ORDER BY a.duration_ms)) AS p95_ms,
+        count(*)::int AS attempts_last_hour FROM attempts a JOIN deliveries d ON d.id=a.delivery_id
+        WHERE d.tenant_id=$1 AND a.finished_at>now()-interval '1 hour' AND a.duration_ms IS NOT NULL`,
+        [tenant(res)],
+      ),
+      pool.query(
+        `SELECT g.hour,count(d.id)::int AS accepted FROM generate_series(date_trunc('hour',now())-interval '11 hours',
+        date_trunc('hour',now()),interval '1 hour') AS g(hour) LEFT JOIN deliveries d ON d.tenant_id=$1
+        AND d.created_at>=g.hour AND d.created_at<g.hour+interval '1 hour' GROUP BY g.hour ORDER BY g.hour`,
+        [tenant(res)],
+      ),
+      pool.query(
+        `SELECT action,resource_id,created_at FROM audit_log WHERE tenant_id=$1 ORDER BY id DESC LIMIT 8`,
+        [tenant(res)],
+      ),
+    ]);
+    res.json({
+      counts: Object.fromEntries(counts.rows.map((r) => [r.status, r.count])),
+      ...latency.rows[0],
+      trend: trend.rows,
+      audit: audit.rows,
+    });
+  });
   app.use('/api', () => {
     throw new HttpError(404, 'API route not found');
   });
