@@ -1,5 +1,6 @@
 import express, { type ErrorRequestHandler, type Response } from 'express';
 import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -60,6 +61,10 @@ export function createApp() {
     await pool.query('SELECT 1');
     res.json({ status: 'ready' });
   });
+  app.use(
+    '/api',
+    rateLimit({ windowMs: 60000, limit: 1200, standardHeaders: 'draft-8', legacyHeaders: false }),
+  );
   app.use('/api', express.json({ limit: '64kb' }));
   app.use('/api', async (req, res, next) => {
     res.setHeader('cache-control', 'no-store');
