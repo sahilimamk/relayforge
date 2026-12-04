@@ -1,0 +1,371 @@
+openapi: 3.1.0
+info:
+  title: RelayForge API
+  version: 0.1.0
+  description: >-
+    Workspace-scoped webhook delivery. API keys grant full workspace access.
+    Ingestion acceptance does not guarantee successful receiver processing.
+servers:
+  - url: http://127.0.0.1:4300
+security:
+  - bearerKey: []
+paths:
+  /healthz:
+    get:
+      operationId: liveness
+      security: []
+      responses:
+        '200': { description: Process is alive }
+  /readyz:
+    get:
+      operationId: readiness
+      security: []
+      responses:
+        '200': { description: Database responds }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/v1/me:
+    get:
+      operationId: getWorkspace
+      responses:
+        '200':
+          description: Current authenticated workspace
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, key_id]
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  key_id: { type: string, format: uuid }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/endpoints:
+    get:
+      operationId: listEndpoints
+      responses:
+        '200':
+          description: Destinations in this workspace, without secrets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Endpoint' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createEndpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                url: { type: string, format: uri, maxLength: 2048 }
+      responses:
+        '201':
+          description: Created destination; signing_secret is returned only here
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  url: { type: string, format: uri }
+                  signing_secret: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/endpoints/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: setEndpointEnabled
+      description: A pause prevents future observed claims; it does not cancel in-flight requests.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: Updated endpoint without secret or creation timestamp
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Endpoint' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/events:
+    post:
+      operationId: acceptEvent
+      description: >-
+        Keys are workspace-wide and include endpoint, type and data in conflict detection.
+        Object key order is ignored; array order is significant. Endpoint must be enabled.
+        JSON request size is capped at 64 KiB and data nesting at 20 levels.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200, pattern: '^[!-~]+$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint_id, type, data]
+              properties:
+                endpoint_id: { type: string, format: uuid }
+                type: { type: string, pattern: '^[a-zA-Z0-9_.-]{1,100}$' }
+                data: { type: object, additionalProperties: true }
+      responses:
+        '202':
+          description: Event and original delivery committed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Acceptance' }
+        '200':
+          description: Equivalent request was already accepted; original IDs returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Acceptance' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { description: Process-local IP rate limit exceeded }
+  /api/v1/deliveries:
+    get:
+      operationId: listDeliveries
+      parameters:
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/Status' }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+        - in: query
+          name: cursor
+          schema: { type: string, format: uuid }
+          description: Last delivery ID from a previous page in this workspace
+      responses:
+        '200':
+          description: Newest-first keyset page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Delivery' }
+                  next_cursor: { type: [string, 'null'], format: uuid }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/deliveries/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getDelivery
+      responses:
+        '200':
+          description: Tenant-owned delivery, payload and chronological attempt history; lease token omitted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Delivery' }
+                  - type: object
+                    properties:
+                      tenant_id: { type: string, format: uuid }
+                      endpoint_id: { type: string, format: uuid }
+                      leased_until: { type: [string, 'null'], format: date-time }
+                      updated_at: { type: string, format: date-time }
+                      payload: { type: object, additionalProperties: true }
+                      attempts:
+                        type: array
+                        items: { $ref: '#/components/schemas/Attempt' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/deliveries/{id}/replay:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: replayDelivery
+      description: Only dead deliveries are replayable. An active direct replay blocks another.
+      responses:
+        '202':
+          description: New delivery for the same event, with old history retained
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  delivery_id: { type: string, format: uuid }
+                  replay_of: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/overview:
+    get:
+      operationId: getOverview
+      responses:
+        '200':
+          description: Tenant-scoped aggregate statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  counts: { type: object, additionalProperties: { type: integer } }
+                  p95_ms:
+                    {
+                      type: [number, 'null'],
+                      description: Completed attempt duration percentile in the last hour,
+                    }
+                  attempts_last_hour: { type: integer }
+                  trend:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        hour: { type: string, format: date-time }
+                        accepted:
+                          { type: integer, description: Delivery rows created, including replays }
+                  audit:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        action: { type: string }
+                        resource_id: { type: string, format: uuid }
+                        created_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/keys:
+    get:
+      operationId: listKeys
+      responses:
+        '200':
+          description: Active and revoked keys; raw tokens and hashes omitted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        created_at: { type: string, format: date-time }
+                        revoked_at: { type: [string, 'null'], format: date-time }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        '201':
+          description: Newly generated token is shown only here
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  token: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/keys/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    delete:
+      operationId: revokeKey
+      description: Revocation is idempotent for an existing tenant-owned key. Revoking the final key can lock out the operator.
+      responses:
+        '204': { description: Revoked; no response body }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerKey: { type: http, scheme: bearer, bearerFormat: Workspace API key }
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: Error; status determines cause and error contains a human-readable message
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
+  schemas:
+    Status:
+      type: string
+      enum: [pending, processing, retry, delivered, dead]
+    Endpoint:
+      type: object
+      required: [id, name, url, enabled]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        url: { type: string, format: uri }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+    Acceptance:
+      type: object
+      required: [event_id, delivery_id, duplicate]
+      properties:
+        event_id: { type: string, format: uuid }
+        delivery_id: { type: string, format: uuid }
+        duplicate: { type: boolean }
+    Delivery:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        event_type: { type: string }
+        endpoint_name: { type: string, description: Included in feed responses }
+        status: { $ref: '#/components/schemas/Status' }
+        attempt_count: { type: integer }
+        max_attempts: { type: integer }
+        last_status: { type: [integer, 'null'] }
+        last_error: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        next_attempt_at: { type: string, format: date-time }
+        replay_of: { type: [string, 'null'], format: uuid }
+    Attempt:
+      type: object
+      properties:
+        attempt_no: { type: integer }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, 'null'], format: date-time }
+        status_code: { type: [integer, 'null'] }
+        duration_ms: { type: [integer, 'null'] }
+        error: { type: [string, 'null'] }
+        outcome: { type: string, enum: [started, delivered, retry, dead, lease_expired] }
