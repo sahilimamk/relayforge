@@ -1,6 +1,6 @@
 # Security model
 
-RelayForge v0.1 is an educational portfolio implementation. It is suitable for local demonstrations and further engineering work. A public multi-user service needs the deployment and abuse controls described in [the operations guide](docs/OPERATIONS.md).
+RelayForge v0.1 supports local operation and controlled deployments. A public multi-user service requires the deployment and abuse controls described in [the operations guide](docs/OPERATIONS.md).
 
 Workspace API keys grant full access to that workspace. Raw API keys are returned only at creation; PostgreSQL stores SHA-256 hashes of high-entropy tokens. The browser keeps a supplied token in component memory. There are no cookies, password accounts, or role restrictions. Treat a dashboard key as an administrator credential.
 

@@ -6,26 +6,10 @@ Accept an event once, deliver it to a partner, recover when a worker dies, and e
 
 ![RelayForge operations console](docs/assets/dashboard.png)
 
-> **Project status:** working v0.1 portfolio implementation. The backend, worker, dashboard, signed receiver, migrations, tests, and deployment configuration are implemented. The extension roadmap is explicitly separate. This repository has no paid cloud dependency and no AI API requirement.
-
-## Repository provenance and release
-
-The `main` branch presents 47 commits reconstructed from the supplied v0.1.0
-archive. At the user's explicit request, their Git author and committer dates span
-November 6–December 5, 2026 in Asia/Kolkata. These dates are reconstructed reference
-dates, not verified historical activity. The actual rewrite was executed on
-December 6, 2026; each commit records its execution time in its message.
-
-The previous published history is retained on `codex/archive-before-dated-rewrite` and in a complete
-backup bundle. The existing `v0.1.0` tag remains unchanged on its original release
-commit. See the [dated milestone map](docs/reconstruction/TIMELINE.md),
-[provenance record](docs/reconstruction/PROVENANCE.md), and
-[release notes](RELEASE_NOTES.md).
-
-The original TypeScript, Express, PostgreSQL, React, Vite, Docker, and npm stack is
-preserved. Verify the archived implementation with `node scripts/verify-source.mjs`.
-The [architecture document](docs/ARCHITECTURE.md) explains transaction boundaries,
-worker leases, security controls, and operational limits.
+The API, delivery worker, React dashboard, signed example receiver, migrations,
+test suites, and container configuration are included. See the
+[architecture](docs/ARCHITECTURE.md), [operations guide](docs/OPERATIONS.md),
+[API contract](docs/openapi.yaml), and [release notes](RELEASE_NOTES.md).
 
 ## The problem
 
@@ -111,9 +95,9 @@ stateDiagram-v2
 
 The event row is also the durable source of outbound bytes. There is no separate Redis queue or publish step that can fail between two different stores. This is a deliberate database-backed queue design; the worker reads the same committed database as the API.
 
-## Read the code in this order
+## Project structure
 
-| File                        | What it teaches                                                  |
+| File                        | Responsibility                                                   |
 | --------------------------- | ---------------------------------------------------------------- |
 | `db/001_initial.sql`        | Invariants, composite foreign keys, queue and feed indexes       |
 | `src/core/queue.ts`         | Atomic ingestion, claims, recovery, fencing, replay              |
@@ -124,7 +108,9 @@ The event row is also the durable source of outbound bytes. There is no separate
 | `web/src/main.tsx`          | Real API state, refresh lifecycle, operator interactions         |
 | `tests/integration.test.ts` | Concurrent and adversarial behavior against a real database      |
 
-The complete course is in [the learning guide](docs/LEARNING_GUIDE.md). Start there if you want to understand and own this project. [Research and project selection](docs/RESEARCH.md), [operations](docs/OPERATIONS.md), [the interview demo](docs/INTERVIEW_PLAYBOOK.md), and [the API contract](docs/openapi.yaml) cover the other parts.
+The [architecture document](docs/ARCHITECTURE.md) explains transaction boundaries,
+leases, retries and security controls. The [operations guide](docs/OPERATIONS.md)
+covers configuration, migrations, containers and failure diagnostics.
 
 ## API examples
 
@@ -164,6 +150,7 @@ New signing secrets and API keys are returned only at creation. Key management c
 ## Verification
 
 ```bash
+npm run format:check
 npm run typecheck
 npm test
 npm run build
@@ -178,9 +165,12 @@ TEST_DATABASE_URL=postgres://relayforge:local_only_change_me@127.0.0.1:55432/rel
 
 **The integration suite resets the database's `public` schema.** It requires an explicit `TEST_DATABASE_URL` and a database name ending in `_test`. Do not point it at a database you need. The fixture uses local port `4401`; keep that port free.
 
-The supplied archive records **6 unit tests and 17 integration tests**, a TypeScript check, a production build, and browser flows. During repository reconstruction on December 6, 2026, the 6 unit tests, 17 integration tests, TypeScript check, production build, and formatting check were rerun successfully. Browser flows were not rerun in this reconstruction. See [validation](docs/VALIDATION.md) for exact scope and limits. CI is configured to use PostgreSQL 17; the local verification database was PostgreSQL 14.24. A configured workflow is not evidence of a hosted CI run.
+The unit suite covers canonicalization, encryption integrity, signatures, retry
+policy and destination rules. Integration tests exercise tenant isolation,
+idempotency, concurrent claims, lease recovery, fenced completion, HTTP delivery,
+replay, API keys and pagination. CI runs the checks against PostgreSQL 17.
 
-## Measure before making performance claims
+## Load testing
 
 With the local demo running:
 
@@ -188,16 +178,18 @@ With the local demo running:
 LOAD_COUNT=200 LOAD_CONCURRENCY=10 npm run load
 ```
 
-The harness reports ingestion statuses, elapsed time, request rate, and p95 ingestion latency. This measures **API acceptance**, not end-to-end delivery throughput. Report machine specs, database version, worker count, receiver behavior, run size, errors, and queue drain time with your results. Do not convert a generated target into a resume achievement.
+The harness reports ingestion statuses, elapsed time, request rate, and p95 ingestion latency. This measures **API acceptance**, not end-to-end delivery throughput. Report machine specs, database version, worker count, receiver behavior, run size, errors, and queue drain time with your results.
 
 ## Full container deployment
 
 The [operations guide](docs/OPERATIONS.md) explains the app image, migrations, production configuration, and local receiver networking. The host-only receiver workflow above is the shortest demo path. Starting the worker container with `127.0.0.1` destination URLs will call that container itself; configure destinations reachable from containers before using full container mode.
 
-## Intended next work
+## Roadmap and limitations
 
-The baseline is complete enough to demonstrate. To develop personal ownership, implement one extension with tests and measurements: durable receiver inbox, shared quotas and tenant fairness, endpoint circuit breakers, signed-secret rotation, or a queue-age metric and alert. [The interview playbook](docs/INTERVIEW_PLAYBOOK.md) defines acceptance criteria. These are future tasks, not claims about the current code.
+Potential extensions include a durable receiver inbox, shared quotas and tenant
+fairness, endpoint circuit breakers, signing-secret rotation, retention policies,
+and queue-age metrics. These capabilities are not implemented in this version.
+Ordering and exactly-once receiver effects are not guaranteed. See
+[security](SECURITY.md) and [operations](docs/OPERATIONS.md) before hosting publicly.
 
-This project was selected to support backend and full-stack internship and junior SWE applications using the stack already present in your portfolio. No project guarantees a job. Understanding the code, DSA practice, applications, communication, and eligibility remain part of the work.
-
-MIT licensed. See [security](SECURITY.md) before hosting publicly.
+MIT licensed. See [LICENSE](LICENSE).

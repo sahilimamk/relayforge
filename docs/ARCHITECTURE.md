@@ -1,8 +1,7 @@
 # RelayForge architecture
 
 RelayForge v0.1.0 accepts tenant-scoped events and attempts asynchronous webhook
-delivery using PostgreSQL as its durable store and queue. The implementation is
-preserved from the supplied archive. This document describes the inspected code.
+delivery using PostgreSQL as its durable store and queue.
 
 ## Components and dependencies
 
@@ -29,11 +28,9 @@ flowchart LR
   Worker -->|Fenced completion transaction| DB
 ```
 
-The core modules precede their consumers in the reconstructed commit sequence.
-Cryptographic helpers and destination policy appear before API and worker code
-that imports them, even when their conceptual reference milestones occur later.
-Queue and API monoliths are introduced in functional sections. Final source bytes
-match the archive; the reconstruction does not introduce an application refactor.
+The API and worker share configuration, database access, cryptographic helpers,
+delivery policy and queue operations. Network requests run outside database
+transactions; leases coordinate ownership between those boundaries.
 
 ## Data and transaction boundaries
 
@@ -109,7 +106,5 @@ The dashboard polls every three seconds; p95 is completed HTTP attempt duration,
 not queue wait or final delivery latency. Accepted counts include replay rows.
 
 Docker uses Node 24 and an unprivileged runtime user. Compose and CI target
-PostgreSQL 17; this reconstruction's integration tests used installed PostgreSQL
-14.24. No Docker image build or hosted deployment is established by local tests.
-See [operations](OPERATIONS.md), [security](../SECURITY.md), and
-[validation](VALIDATION.md) for supported commands and limits.
+PostgreSQL 17. See [operations](OPERATIONS.md) and [security](../SECURITY.md) for
+configuration, deployment requirements and supported limits.

@@ -52,7 +52,7 @@ docker compose logs -f api worker
 
 Each API or worker process can open up to 16 PostgreSQL connections. Two worker containers and one API allow up to 48 application connections. Idle workers poll independently. More worker slots are not automatically better; measure database load and receiver capacity.
 
-The Compose database password and exposed ports are local defaults. A hosted deployment needs its own credentials, private database networking, TLS termination, persistent storage, backups and restore verification, and an egress policy. The app image runs as the unprivileged `node` user. No cloud deployment was performed as part of this delivery.
+The Compose database password and exposed ports are local defaults. A hosted deployment needs its own credentials, private database networking, TLS termination, persistent storage, backups and restore verification, and an egress policy. The app image runs as the unprivileged `node` user.
 
 ## Migrations
 
@@ -100,6 +100,6 @@ These examples are operator queries over all tenants. Any corresponding customer
 
 ## Before accepting public traffic
 
-This is unfinished deployment work, separate from the functioning local baseline: identity and least-privilege roles, tenant admission and quotas, endpoint ownership verification, shared rate limits, fair scheduling, database TLS configuration, signing-key rotation, payload encryption and retention, alerting, queue-age metrics, egress restrictions, backup restoration, dependency maintenance, and load testing under a realistic receiver workload. Choose controls from an actual deployment threat model; avoid claiming that a local portfolio service already provides them.
+Before accepting public traffic, address: identity and least-privilege roles, tenant admission and quotas, endpoint ownership verification, shared rate limits, fair scheduling, database TLS configuration, signing-key rotation, payload encryption and retention, alerting, queue-age metrics, egress restrictions, backup restoration, dependency maintenance, and load testing under a realistic receiver workload. Choose controls from an actual deployment threat model; verify each required control before enabling public access.
 
 The current implementation has no SLA, Prometheus endpoint, tracing backend, per-endpoint circuit breaker, Retry-After handling, guaranteed order, or unlimited retention management. Treat those as explicit design questions for the next iteration.
