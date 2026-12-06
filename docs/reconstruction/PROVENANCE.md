@@ -25,8 +25,10 @@ rebased, amended, deleted, or force-pushed.
 
 ## Method
 
-The [reference timeline](TIMELINE.md) is a conceptual mapping supplied by the user.
-It is explicitly reconstructed and unverified. All new author, committer, and tag
+The [reference timeline](TIMELINE.md) is a reconstructed, unverified schedule
+revised at the user's request within the supplied November 6–December 5 reference
+period. Its milestone groups now follow `R01`–`R47` exactly once in dependency
+order; the original daily reference times are retained. All new author, committer, and tag
 timestamps are actual creation times on December 6, 2026, displayed in
 Asia/Kolkata (UTC+05:30). No `GIT_AUTHOR_DATE` or `GIT_COMMITTER_DATE` override is used.
 The new commits use the existing remote maintainer's verified noreply identity.
@@ -42,9 +44,15 @@ Feature branches are stacked in dependency order: `codex/backend`,
 `codex/delivery-engine`, `codex/security`, `codex/dashboard`, and `codex/deployment`.
 Backend and engine branches advance by fast-forward when consuming prerequisite
 work. Their retained tips identify meaningful phase boundaries. The reconstruction
-tip is merged into the existing `main` with both histories retained. This yields
-48 new commits (47 reconstructed steps and one integration merge), plus the one
-unchanged original remote commit. It does not replace the original published root.
+tip was merged into the existing `main` with both histories retained. That initial
+organization produced 48 new commits (47 reconstructed steps and one integration
+merge), plus the one unchanged original remote commit. It did not replace the
+original published root.
+
+A subsequent documentation commit corrects the milestone grouping on `main`. It
+uses its actual creation timestamp and leaves all existing commits, feature-branch
+tips and the published `v0.1.0` tag unchanged. The revised schedule is a logical
+presentation of the reconstructed sequence, not a claim of historical activity.
 
 ## Preservation and scope
 
