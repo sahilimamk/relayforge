@@ -4,6 +4,8 @@
 
 Accept an event once, deliver it to a partner, recover when a worker dies, and explain every attempt. Built with **TypeScript, Node.js, Express, PostgreSQL, and React**.
 
+[**Watch the 57-second failure and replay demo**](https://sahilimamk.github.io/relayforge/demo/) - recorded from the real local application.
+
 ![RelayForge operations console](docs/assets/dashboard.png)
 
 The API, delivery worker, React dashboard, signed example receiver, migrations,
