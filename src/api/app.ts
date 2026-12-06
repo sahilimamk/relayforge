@@ -216,6 +216,49 @@ export function createApp() {
       audit: audit.rows,
     });
   });
+  app.get('/api/v1/keys', async (_req, res) =>
+    res.json({
+      items: (
+        await pool.query(
+          `SELECT id,name,revoked_at,created_at FROM api_keys WHERE tenant_id=$1 ORDER BY created_at DESC`,
+          [tenant(res)],
+        )
+      ).rows,
+    }),
+  );
+  app.post('/api/v1/keys', async (req, res) => {
+    const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(req.body);
+    const token = `rf_${randomBytes(32).toString('hex')}`;
+    const id = randomUUID();
+    await transaction(async (db) => {
+      await db.query(`INSERT INTO api_keys(id,tenant_id,name,token_hash) VALUES($1,$2,$3,$4)`, [
+        id,
+        tenant(res),
+        name,
+        hash(token),
+      ]);
+      await db.query(
+        `INSERT INTO audit_log(tenant_id,action,resource_id) VALUES($1,'key.created',$2)`,
+        [tenant(res), id],
+      );
+    });
+    res.status(201).json({ id, name, token });
+  });
+  app.delete('/api/v1/keys/:id', async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    await transaction(async (db) => {
+      const result = await db.query(
+        `UPDATE api_keys SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1 AND tenant_id=$2 RETURNING id`,
+        [id, tenant(res)],
+      );
+      if (!result.rowCount) throw new HttpError(404, 'API key not found');
+      await db.query(
+        `INSERT INTO audit_log(tenant_id,action,resource_id) VALUES($1,'key.revoked',$2)`,
+        [tenant(res), id],
+      );
+    });
+    res.status(204).end();
+  });
   app.use('/api', () => {
     throw new HttpError(404, 'API route not found');
   });
