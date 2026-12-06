@@ -135,3 +135,31 @@ export async function finish(
     return true;
   });
 }
+export async function replay(tenant: string, id: string) {
+  return transaction(async (db) => {
+    const old = (
+      await db.query(`SELECT * FROM deliveries WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, [
+        id,
+        tenant,
+      ])
+    ).rows[0];
+    if (!old) throw new HttpError(404, 'Delivery not found');
+    if (old.status !== 'dead') throw new HttpError(409, 'Only dead deliveries can be replayed');
+    // A concurrent double-click cannot create two active replays of the same original.
+    const active = await db.query(
+      `SELECT id FROM deliveries WHERE replay_of=$1 AND status IN ('pending','processing','retry')`,
+      [id],
+    );
+    if (active.rowCount) throw new HttpError(409, 'An active replay already exists');
+    const next = randomUUID();
+    await db.query(
+      `INSERT INTO deliveries(id,tenant_id,event_id,endpoint_id,max_attempts,replay_of) VALUES($1,$2,$3,$4,$5,$6)`,
+      [next, tenant, old.event_id, old.endpoint_id, config.MAX_ATTEMPTS, id],
+    );
+    await db.query(
+      `INSERT INTO audit_log(tenant_id,action,resource_id) VALUES($1,'delivery.replayed',$2)`,
+      [tenant, next],
+    );
+    return { delivery_id: next, replay_of: id };
+  });
+}
