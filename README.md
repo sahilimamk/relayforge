@@ -8,6 +8,21 @@ Accept an event once, deliver it to a partner, recover when a worker dies, and e
 
 > **Project status:** working v0.1 portfolio implementation. The backend, worker, dashboard, signed receiver, migrations, tests, and deployment configuration are implemented. The extension roadmap is explicitly separate. This repository has no paid cloud dependency and no AI API requirement.
 
+## Repository provenance and release
+
+This repository preserves the published baseline and adds an explicitly reconstructed
+development sequence from the supplied v0.1.0 archive. The November 6–December 5,
+2026 milestone dates are reference dates supplied for this reconstruction, not
+verified dates of development. New commits use their actual creation timestamps.
+See the [milestone map](docs/reconstruction/TIMELINE.md),
+[provenance record](docs/reconstruction/PROVENANCE.md), and
+[v0.1.0 release notes](RELEASE_NOTES.md).
+
+The original TypeScript, Express, PostgreSQL, React, Vite, Docker, and npm stack is
+preserved. Verify the archived implementation with `node scripts/verify-source.mjs`.
+The [architecture document](docs/ARCHITECTURE.md) explains transaction boundaries,
+worker leases, security controls, and operational limits.
+
 ## The problem
 
 An order service needs to tell a warehouse that an order exists. The warehouse is temporarily offline. Sending an HTTP request inside the checkout handler couples checkout availability to the warehouse. Silently dropping the failed request loses the notification. Retrying without an event identity can repeat a business side effect.
@@ -159,7 +174,7 @@ TEST_DATABASE_URL=postgres://relayforge:local_only_change_me@127.0.0.1:55432/rel
 
 **The integration suite resets the database's `public` schema.** It requires an explicit `TEST_DATABASE_URL` and a database name ending in `_test`. Do not point it at a database you need. The fixture uses local port `4401`; keep that port free.
 
-The delivered version was checked with **6 unit tests and 17 integration tests**, a TypeScript check, a production build, and browser flows. See [validation](docs/VALIDATION.md) for exact scope and limits. CI is configured to use PostgreSQL 17; the local verification database was PostgreSQL 14.24. A configured workflow is not evidence of a hosted CI run.
+The supplied archive records **6 unit tests and 17 integration tests**, a TypeScript check, a production build, and browser flows. During repository reconstruction on December 6, 2026, the 6 unit tests, 17 integration tests, TypeScript check, production build, and formatting check were rerun successfully. Browser flows were not rerun in this reconstruction. See [validation](docs/VALIDATION.md) for exact scope and limits. CI is configured to use PostgreSQL 17; the local verification database was PostgreSQL 14.24. A configured workflow is not evidence of a hosted CI run.
 
 ## Measure before making performance claims
 

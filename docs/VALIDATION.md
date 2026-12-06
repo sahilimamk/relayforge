@@ -1,5 +1,30 @@
 # Validation record
 
+## Repository reconstruction: December 6, 2026 (IST)
+
+These results were obtained during the current repository-maintenance session.
+The original December 4 record follows separately as supplied archive content;
+its browser and document-rendering claims were not independently rerun here.
+
+| Check                      | Current result              | Scope                                                                        |
+| -------------------------- | --------------------------- | ---------------------------------------------------------------------------- |
+| Dependency installation    | Passed                      | Exact unchanged lockfile; Node 24.16.0, npm 11.13.0                          |
+| `npm run typecheck`        | Passed                      | Configured strict TypeScript check                                           |
+| `npm test`                 | 6 passed, 0 failed          | Existing unit suite                                                          |
+| `npm run test:integration` | 17 passed, 0 failed         | Isolated disposable PostgreSQL 14.24 database and real local HTTP fixtures   |
+| `npm run build`            | Passed                      | Server compilation and Vite production output                                |
+| `npm run format:check`     | Passed on original snapshot | Prettier is the configured formatting check; no separate lint command exists |
+
+Initial sandbox attempts to run the test runner and PostgreSQL failed because
+local sockets were prohibited. They are recorded as environment failures, not
+failing assertions. Tests were then run successfully with local socket access.
+Docker daemon access remains unavailable; image builds, full container deployment,
+PostgreSQL 17 execution, hosted CI, and browser smoke flows are not established by
+these results. The final maintainer report records final formatting, manifest,
+secret scanning, tag, and push checks performed after documentation preparation.
+
+## Original archive validation record (supplied claims)
+
 Date: **4 December 2026**. This report describes local checks of the delivered v0.1. It is not a production-readiness certification or evidence of a cloud deployment.
 
 | Check             | Result                         | What it establishes                                                                  |
