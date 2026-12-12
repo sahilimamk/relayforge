@@ -186,7 +186,7 @@ With the local demo running:
 LOAD_COUNT=200 LOAD_CONCURRENCY=10 npm run load
 ```
 
-The harness reports ingestion statuses, elapsed time, request rate, and p95 ingestion latency. This measures **API acceptance**, not end-to-end delivery throughput. Report machine specs, database version, worker count, receiver behavior, run size, errors, and queue drain time with your results.
+The harness counts successful HTTP `202` responses and reports acceptance throughput and p95 acceptance latency. With `LOAD_WAIT_FOR_DRAIN=true`, it uses the local benchmark database in `DATABASE_URL` to track the deliveries created by that run and report drain time and completed delivery throughput. See the [measured laptop results and reproduction steps](docs/BENCHMARKS.md).
 
 ## Full container deployment
 
