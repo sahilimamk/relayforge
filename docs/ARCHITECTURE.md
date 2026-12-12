@@ -47,8 +47,11 @@ enabled. The tenant ID comes from a hashed active API key, not producer input.
 Ingestion commits event, original delivery, and audit entry together. The unique
 `(tenant_id, idempotency_key)` constraint arbitrates concurrent submissions.
 Canonical request hashing ignores object key order but preserves array order.
-Equivalent reuse returns the original IDs; conflicting reuse returns `409`.
-The endpoint must currently be enabled, including for duplicate submissions.
+Equivalent reuse returns the original IDs even after an endpoint is paused.
+Conflicting reuse returns `409`. A new event takes a shared lock on the endpoint
+row while checking that it is enabled and writing the event. A pause waits for
+those transactions to commit. If ingestion waits behind a pause and finds the
+endpoint disabled, it checks the idempotency key again before returning `404`.
 
 Claims lock due work with `FOR UPDATE OF d SKIP LOCKED`, assign a fresh UUID lease
 token and deadline, increment the attempt count, and insert an attempt record.

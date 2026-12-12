@@ -100,6 +100,10 @@ These examples are operator queries over all tenants. Any corresponding customer
 
 ## Before accepting public traffic
 
+The [hosted walkthrough](https://sahilimamk.github.io/relayforge/demo/) records a real failure and replay. For a live reviewer sandbox, run the API and worker with a separate database, tenant and keys. Put the console behind sign-in or invite access and expose a fixed HTTPS receiver for seeded data. Keep `ALLOW_PRIVATE_DESTINATIONS=false`, restrict worker egress to the approved receiver, and cap concurrency, submission volume and retention. Start with one end-to-end delivery and verify expiry and abuse limits before giving out access.
+
+Keep reviewer credentials out of the static page. A workspace key grants administration of endpoints and API keys, so a shared public workspace key would give every visitor the same admin access. An anonymous demo would need a limited, short-lived session with fixed actions and no way to change endpoints or mint workspace keys.
+
 Before accepting public traffic, address: identity and least-privilege roles, tenant admission and quotas, endpoint ownership verification, shared rate limits, fair scheduling, database TLS configuration, signing-key rotation, payload encryption and retention, alerting, queue-age metrics, egress restrictions, backup restoration, dependency maintenance, and load testing under a realistic receiver workload. Choose controls from an actual deployment threat model; verify each required control before enabling public access.
 
 The current implementation has no SLA, Prometheus endpoint, tracing backend, per-endpoint circuit breaker, Retry-After handling, guaranteed order, or unlimited retention management. Treat those as explicit design questions for the next iteration.

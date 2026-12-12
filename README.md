@@ -19,6 +19,12 @@ An order service needs to tell a warehouse that an order exists. The warehouse i
 
 RelayForge accepts work durably before responding, delivers asynchronously, records failures, retries transient errors, and gives an operator a replayable dead-letter queue. Delivery attempts can happen more than once. The receiver must deduplicate by **event ID**. Successful delivery, ordering, and exactly-once side effects are not guaranteed.
 
+## Why I chose this
+
+I started with PostgreSQL as both the event store and the queue. An accepted event, its first delivery, and its audit entry commit together. Adding Redis for the queue would introduce a second system to operate and a handoff to make reliable. With an outbox I could make that handoff recoverable, but it would add a relay and duplicate-handling work. For this version, a short PostgreSQL claim transaction and an expiring lease give me a direct way to recover jobs and inspect every attempt.
+
+As traffic grows, workers and the API compete for connections and disk writes. Idle workers keep polling, slow receivers tie up delivery slots, and a busy tenant can dominate the queue. I'd first measure queue age, pool wait, and the cost of retaining delivery history. Then I'd add per-tenant and per-destination budgets, set a retention policy, and tune worker concurrency. If the queue still becomes the bottleneck, I'd keep PostgreSQL as the durable source and use a transactional outbox to feed a separate broker.
+
 ## What works
 
 - Atomic event and delivery creation; tenant-scoped idempotency keys; `409` for conflicting reuse.
