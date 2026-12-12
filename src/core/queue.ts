@@ -1,19 +1,44 @@
 import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { transaction } from './db.js';
 import { config } from './config.js';
 import { canonical, hash } from './crypto.js';
 import { HttpError, retryable, retryDelay } from './policy.js';
 
 export type EventInput = { endpoint_id: string; type: string; data: Record<string, unknown> };
+
+async function findAccepted(db: PoolClient, tenant: string, key: string, requestHash: string) {
+  const { rows } = await db.query<{ id: string; request_hash: string; delivery_id: string }>(
+    `SELECT e.id,e.request_hash,d.id AS delivery_id FROM events e
+    JOIN deliveries d ON d.event_id=e.id AND d.tenant_id=e.tenant_id AND d.replay_of IS NULL
+    WHERE e.tenant_id=$1 AND e.idempotency_key=$2`,
+    [tenant, key],
+  );
+  const existing = rows[0];
+  if (!existing) return null;
+  if (existing.request_hash !== requestHash)
+    throw new HttpError(409, 'Idempotency key was used with a different request');
+  return { event_id: existing.id, delivery_id: existing.delivery_id, duplicate: true };
+}
+
 export async function enqueue(tenant: string, key: string, input: EventInput) {
+  const requestHash = hash(canonical(input));
   return transaction(async (db) => {
-    const endpoint = await db.query(
-      'SELECT id FROM endpoints WHERE id=$1 AND tenant_id=$2 AND enabled',
+    const accepted = await findAccepted(db, tenant, key, requestHash);
+    if (accepted) return accepted;
+
+    // Concurrent accepts can share this lock. An endpoint pause must wait for them to commit.
+    const endpoint = await db.query<{ enabled: boolean }>(
+      'SELECT enabled FROM endpoints WHERE id=$1 AND tenant_id=$2 FOR SHARE',
       [input.endpoint_id, tenant],
     );
-    if (!endpoint.rowCount) throw new HttpError(404, 'Enabled endpoint not found');
+    if (!endpoint.rows[0]?.enabled) {
+      // An accept may have committed while this request was waiting behind the pause.
+      const acceptedDuringPause = await findAccepted(db, tenant, key, requestHash);
+      if (acceptedDuringPause) return acceptedDuringPause;
+      throw new HttpError(404, 'Enabled endpoint not found');
+    }
     const eventId = randomUUID();
-    const requestHash = hash(canonical(input));
     const body = JSON.stringify({ id: eventId, type: input.type, data: input.data });
     const inserted = await db.query(
       `INSERT INTO events(id,tenant_id,endpoint_id,idempotency_key,request_hash,event_type,payload,body)
@@ -21,21 +46,9 @@ export async function enqueue(tenant: string, key: string, input: EventInput) {
       [eventId, tenant, input.endpoint_id, key, requestHash, input.type, input.data, body],
     );
     if (!inserted.rowCount) {
-      const existing = (
-        await db.query(
-          `SELECT e.id,e.request_hash,d.id AS delivery_id FROM events e
-        JOIN deliveries d ON d.event_id=e.id AND d.replay_of IS NULL
-        WHERE e.tenant_id=$1 AND e.idempotency_key=$2`,
-          [tenant, key],
-        )
-      ).rows[0];
-      if (!existing || existing.request_hash !== requestHash)
-        throw new HttpError(409, 'Idempotency key was used with a different request');
-      return {
-        event_id: existing.id as string,
-        delivery_id: existing.delivery_id as string,
-        duplicate: true,
-      };
+      const winner = await findAccepted(db, tenant, key, requestHash);
+      if (!winner) throw new Error('Accepted event is missing its original delivery');
+      return winner;
     }
     const deliveryId = randomUUID();
     await db.query(

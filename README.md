@@ -131,7 +131,7 @@ Content-Type: application/json
 }
 ```
 
-First request: `202` with `event_id` and `delivery_id`. Same key and equivalent content: `200` and the same IDs. Conflicting content: `409`. The idempotency namespace is the workspace, across all endpoints. An enabled endpoint is required even when resubmitting a previously accepted request.
+The first request returns `202` with an `event_id` and `delivery_id`. An equivalent request with the same key returns `200` and the original IDs, even if the endpoint was paused after acceptance. The same key with different content returns `409`. Keys are scoped to a workspace across all its endpoints. A paused endpoint rejects new events with `404` and holds queued deliveries until it resumes.
 
 | Method     | Route                           | Purpose                                                     |
 | ---------- | ------------------------------- | ----------------------------------------------------------- |

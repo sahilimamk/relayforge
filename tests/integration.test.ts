@@ -328,6 +328,31 @@ test('pause prevents new claims and ingestion until resumed', async () => {
     .expect(200);
   assert.ok(await claim());
 });
+test('a paused endpoint still acknowledges an accepted event without re-enqueuing it', async () => {
+  const id = await endpoint();
+  const input = { endpoint_id: id, type: 'order.created', data: { order: 42 } };
+  const submit = (key: string, data = input.data, token = K1) =>
+    request(app)
+      .post('/api/v1/events')
+      .auth(token, { type: 'bearer' })
+      .set('idempotency-key', key)
+      .send({ ...input, data });
+
+  const original = await submit('accepted-key').expect(202);
+  await request(app)
+    .patch(`/api/v1/endpoints/${id}`)
+    .auth(K1, { type: 'bearer' })
+    .send({ enabled: false })
+    .expect(200);
+  const repeated = await submit('accepted-key').expect(200);
+  assert.deepEqual(repeated.body, { ...original.body, duplicate: true });
+  await submit('accepted-key', { order: 43 }).expect(409);
+  await submit('unused-key').expect(404);
+  await submit('accepted-key', input.data, K2).expect(404);
+  assert.equal((await pool.query('SELECT id FROM events')).rowCount, 1);
+  assert.equal((await pool.query('SELECT id FROM deliveries')).rowCount, 1);
+  assert.equal(await claim(), null);
+});
 test('API key can be created and revoked without exposing hashes in the list', async () => {
   const created = await request(app)
     .post('/api/v1/keys')

@@ -108,7 +108,8 @@ paths:
       operationId: acceptEvent
       description: >-
         Keys are workspace-wide and include endpoint, type and data in conflict detection.
-        Object key order is ignored; array order is significant. Endpoint must be enabled.
+        Object key order is ignored; array order is significant. A new event requires an enabled
+        endpoint. A retry of an accepted request still returns the original IDs after a pause.
         JSON request size is capped at 64 KiB and data nesting at 20 levels.
       parameters:
         - in: header
@@ -133,7 +134,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Acceptance' }
         '200':
-          description: Equivalent request was already accepted; original IDs returned
+          description: Equivalent request was already accepted; original IDs returned even while paused
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Acceptance' }
